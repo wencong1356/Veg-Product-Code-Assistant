@@ -39,7 +39,6 @@ if password_input == admin_password:
                         g = Github(token)
                         repo = g.get_repo(repo_name)
                         
-                        # Target path normalized for production app.py
                         target_path = "data/vegetables_master.xlsx"
                         
                         uploaded_file.seek(0)
