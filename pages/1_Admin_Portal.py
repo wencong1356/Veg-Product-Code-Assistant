@@ -1,8 +1,10 @@
 import streamlit as st
 import pandas as pd
 from github import Github
+import json
+import base64
 
-st.title("SFA Admin Portal - Database & Image Knowledge Base Sync")
+st.title("SFA Admin Portal - Database, Images & Analytics")
 
 # Password check
 admin_password = st.secrets.get("ADMIN_PASSWORD", "")
@@ -11,7 +13,11 @@ password_input = st.text_input("Enter Admin Password", type="password")
 if password_input == admin_password:
     st.success("Authenticated successfully.")
     
-    tab1, tab2 = st.tabs(["📊 Master Product List", "🖼️ Image Knowledge Base (Pictures)"])
+    tab1, tab2, tab3 = st.tabs([
+        "📊 Master Product List", 
+        "🖼️ Image Knowledge Base (Pictures)", 
+        "📈 Usage Analytics"
+    ])
     
     token = st.secrets.get("GITHUB_TOKEN", "")
     repo_name = st.secrets.get("GITHUB_REPO", "")
@@ -38,7 +44,6 @@ if password_input == admin_password:
                     with st.spinner("Syncing with GitHub repository..."):
                         g = Github(token)
                         repo = g.get_repo(repo_name)
-                        
                         target_path = "data/vegetables_master.xlsx"
                         
                         uploaded_file.seek(0)
@@ -160,6 +165,35 @@ if password_input == admin_password:
                             st.success(f"Successfully committed {uploaded_img_meta.name} to GitHub as image_metadata.xlsx!")
                 except Exception as e:
                     st.error(f"Error processing image metadata: {e}")
+
+    # --- TAB 3: USAGE ANALYTICS ---
+    with tab3:
+        st.subheader("App Usage & Search Analytics")
+        st.write("Track user search trends and query histories across the application.")
+        
+        try:
+            g = Github(token)
+            repo = g.get_repo(repo_name)
+            file_content = repo.get_contents("data/usage_logs.json")
+            logs_json = base64.b64decode(file_content.content).decode("utf-8")
+            logs = json.loads(logs_json)
+            
+            if logs:
+                logs_df = pd.DataFrame(logs)
+                st.metric("Total Recorded Searches", len(logs_df))
+                
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.write("### Searches by Type")
+                    st.bar_chart(logs_df["type"].value_counts())
+                
+                with col2:
+                    st.write("### Recent Activity Log")
+                    st.dataframe(logs_df.sort_values(by="timestamp", ascending=False).head(20), use_container_width=True)
+            else:
+                st.info("No search logs recorded yet.")
+        except Exception:
+            st.info("No usage log file found on GitHub yet. It will appear automatically after the first public search is made.")
 
 elif password_input:
     st.error("Incorrect password.")

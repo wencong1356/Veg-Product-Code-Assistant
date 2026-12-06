@@ -9,6 +9,7 @@ from PIL import Image
 from rapidfuzz import process, fuzz
 from google import genai
 from google.genai import types
+from datetime import datetime
 
 # --- PAGE CONFIG ---
 st.set_page_config(
@@ -19,7 +20,59 @@ st.set_page_config(
 
 MASTER_PATH = "data/vegetables_master.xlsx"
 IMAGE_META_PATH = "data/image_metadata.xlsx"
-CONFIDENCE_THRESHOLD = 40  # Flexible threshold for broader matching
+LOGS_PATH = "data/usage_logs.json"
+CONFIDENCE_THRESHOLD = 40
+
+# --- GITHUB LOGGING HELPER ---
+def log_usage_to_github(query_type: str, details: str):
+    """Pushes a usage event log to data/usage_logs.json on GitHub."""
+    token = st.secrets.get("GITHUB_TOKEN")
+    repo = st.secrets.get("GITHUB_REPO")
+    if not token or not repo:
+        return  # Skip silently if credentials aren't set up for logging
+
+    url = f"https://api.github.com/repos/{repo}/contents/{LOGS_PATH}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json"
+    }
+    
+    # 1. Fetch existing logs
+    get_res = requests.get(url, headers=headers)
+    logs = []
+    sha = None
+    if get_res.status_code == 200:
+        data = get_res.json()
+        sha = data.get("sha")
+        try:
+            content_decoded = base64.b64decode(data["content"]).decode("utf-8")
+            logs = json.loads(content_decoded)
+        except Exception:
+            logs = []
+            
+    # 2. Append new event
+    new_event = {
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "type": query_type,  # e.g., "Text Search", "Image Search", "Combined"
+        "details": details
+    }
+    logs.append(new_event)
+    
+    # Keep only the last 500 logs to prevent file bloat
+    logs = logs[-500:]
+    
+    # 3. Push back to GitHub
+    updated_bytes = json.dumps(logs, indent=2).encode("utf-8")
+    encoded_content = base64.b64encode(updated_bytes).decode("utf-8")
+    
+    payload = {
+        "message": f"Log search event at {new_event['timestamp']}",
+        "content": encoded_content,
+    }
+    if sha:
+        payload["sha"] = sha
+        
+    requests.put(url, headers=headers, json=payload)
 
 # --- LOAD DATA (CACHED) ---
 @st.cache_data
@@ -37,12 +90,10 @@ def load_master_data():
         
     df = pd.read_excel(file_to_read)
     df.columns = df.columns.str.strip()
-    
     df["_product_code"] = df["Product Code"].astype(str).fillna("")
     df["_hs_code"] = df["HS Code"].astype(str).fillna("")
     df["_display_desc"] = df["Product Code Description"].fillna("")
     df["_unit"] = df.get("Unit", "").fillna("") if "Unit" in df.columns else ""
-    
     return df
 
 @st.cache_data
@@ -54,36 +105,20 @@ def load_image_metadata():
 # --- AI SEMANTIC SEARCH & MATCHER ---
 def ai_find_matching_codes(user_query: str, df: pd.DataFrame, top_n: int = 5) -> list:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-    
-    records = []
-    for idx, row in df.iterrows():
-        records.append({
-            "idx": idx,
-            "code": row["_product_code"],
-            "desc": row["_display_desc"]
-        })
+    records = [{"idx": idx, "code": row["_product_code"], "desc": row["_display_desc"]} for idx, row in df.iterrows()]
     
     prompt = f"""
     You are an expert SFA trade and agricultural classification assistant.
     User Search Query: "{user_query}"
-    
-    Here is the complete list of available product codes and official descriptions from the master spreadsheet:
+    Here is the complete list of available product codes and official descriptions:
     {json.dumps(records)}
-    
-    Task:
-    Analyze the user query and identify up to {top_n} most relevant matching records.
-    
+    Task: Identify up to {top_n} most relevant matching records.
     Respond ONLY in valid JSON with this exact schema:
     [
-        {{
-            "idx": index_number_from_list,
-            "match_reason": "brief explanation why this matches",
-            "score": estimated_confidence_score_0_to_100
-        }}
+        {{"idx": index_number, "match_reason": "reason", "score": confidence_score_0_to_100}}
     ]
-    If no reasonable match exists, return an empty list `[]`.
+    If no match exists, return `[]`.
     """
-    
     try:
         response = client.models.generate_content(
             model="gemini-3.5-flash-lite",
@@ -110,30 +145,20 @@ def ai_find_matching_codes(user_query: str, df: pd.DataFrame, top_n: int = 5) ->
 
 def identify_vegetable_from_image(image: Image.Image, df: pd.DataFrame) -> dict:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-    
     prompt = """
     You are a botanical and agricultural produce identification assistant for Singapore food imports.
-    Inspect the uploaded vegetable image.
-    
-    STRICT RULES:
-    1. Identify the vegetable's common name and trade descriptors.
-    2. NEVER invent government import/export product codes.
-    3. Respond ONLY in valid JSON with this exact schema:
+    Inspect the vegetable image. Respond ONLY in valid JSON with this exact schema:
     {
-        "search_query": "optimal descriptive text to search in agricultural product databases",
+        "search_query": "descriptive text",
         "common_name": "Primary English name",
         "is_confident": true
     }
     """
-    
     try:
         response = client.models.generate_content(
             model="gemini-3.5-flash-lite",
             contents=[image, prompt],
-            config=types.GenerateContentConfig(
-                tools=[{"google_search": {}}],
-                temperature=0.1,
-            )
+            config=types.GenerateContentConfig(tools=[{"google_search": {}}], temperature=0.1)
         )
         raw_text = response.text.strip().removeprefix("```json").removesuffix("```").strip()
         return json.loads(raw_text)
@@ -177,21 +202,21 @@ if st.button("🔍 Find Product Code", type="primary", use_container_width=True)
         img = Image.open(active_image_file)
         with st.spinner("Analyzing photo & verifying botanical identity..."):
             vision_result = identify_vegetable_from_image(img, master_df)
-        
-        if vision_result.get("error"):
-            st.error(f"⚠️ Image analysis error: {vision_result.get('error')}")
-        elif vision_result.get("is_confident"):
-            v_query = vision_result.get("search_query", "")
-            vision_matches = ai_find_matching_codes(v_query, master_df)
+        if vision_result.get("is_confident"):
+            vision_matches = ai_find_matching_codes(vision_result.get("search_query", ""), master_df)
 
     if user_text.strip():
         with st.spinner("Analyzing terminology against SFA master records..."):
             text_matches = ai_find_matching_codes(user_text, master_df)
 
+    # Log search event in background
+    search_type = "Image & Text" if (active_image_file and user_text.strip()) else ("Image Search" if active_image_file else "Text Search")
+    log_details = f"Query: '{user_text}' | Identified: {vision_result.get('common_name') if vision_result else 'N/A'}"
+    log_usage_to_github(search_type, log_details)
+
     st.divider()
 
     active_matches = vision_matches if active_image_file and not user_text.strip() else text_matches
-    
     if active_image_file and user_text.strip():
         combined = {m["product_code"]: m for m in (vision_matches + text_matches)}
         valid_matches = sorted(list(combined.values()), key=lambda x: x["score"], reverse=True)
@@ -210,10 +235,7 @@ if st.button("🔍 Find Product Code", type="primary", use_container_width=True)
             st.markdown(f"**{idx}. Product Code: `{m['product_code']}`** (HS: `{m['hs_code']}`)\n* {m['description']}{unit_display} | Match Score: **{m['score']}%**")
         st.markdown("👉 *Verify codes directly on the official [SFA Product Code Search](https://www.sfa.gov.sg/tools-and-resources/product-code-search) portal.*")
     else:
-        st.error(
-            "### ⚠️ Verification Inconclusive\n"
-            "We could not match this vegetable to official records with sufficient confidence."
-        )
+        st.error("### ⚠️ Verification Inconclusive\nWe could not match this vegetable to official records with sufficient confidence.")
 
 st.divider()
 st.caption(
