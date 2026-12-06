@@ -9,7 +9,7 @@ from PIL import Image
 from rapidfuzz import process, fuzz
 from google import genai
 from google.genai import types
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 # --- PAGE CONFIG ---
 st.set_page_config(
@@ -21,15 +21,15 @@ st.set_page_config(
 MASTER_PATH = "data/vegetables_master.xlsx"
 IMAGE_META_PATH = "data/image_metadata.xlsx"
 LOGS_PATH = "data/usage_logs.json"
-CONFIDENCE_THRESHOLD = 40
+CONFIDENCE_THRESHOLD = 40  # Flexible threshold for broader matching
 
-# --- GITHUB LOGGING HELPER ---
+# --- GITHUB LOGGING HELPER (SG TIME) ---
 def log_usage_to_github(query_type: str, details: str):
-    """Pushes a usage event log to data/usage_logs.json on GitHub."""
+    """Pushes a usage event log to data/usage_logs.json on GitHub with Singapore time."""
     token = st.secrets.get("GITHUB_TOKEN")
     repo = st.secrets.get("GITHUB_REPO")
     if not token or not repo:
-        return  # Skip silently if credentials aren't set up for logging
+        return
 
     url = f"https://api.github.com/repos/{repo}/contents/{LOGS_PATH}"
     headers = {
@@ -50,15 +50,16 @@ def log_usage_to_github(query_type: str, details: str):
         except Exception:
             logs = []
             
-    # 2. Append new event
+    # 2. Append new event with Singapore Time (UTC+8)
+    sg_timezone = timezone(timedelta(hours=8))
+    current_time_sg = datetime.now(sg_timezone).strftime("%Y-%m-%d %H:%M:%S")
+    
     new_event = {
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "type": query_type,  # e.g., "Text Search", "Image Search", "Combined"
+        "timestamp": current_time_sg,
+        "type": query_type,
         "details": details
     }
     logs.append(new_event)
-    
-    # Keep only the last 500 logs to prevent file bloat
     logs = logs[-500:]
     
     # 3. Push back to GitHub
@@ -209,7 +210,7 @@ if st.button("🔍 Find Product Code", type="primary", use_container_width=True)
         with st.spinner("Analyzing terminology against SFA master records..."):
             text_matches = ai_find_matching_codes(user_text, master_df)
 
-    # Log search event in background
+    # Log search event in background (Singapore Time UTC+8)
     search_type = "Image & Text" if (active_image_file and user_text.strip()) else ("Image Search" if active_image_file else "Text Search")
     log_details = f"Query: '{user_text}' | Identified: {vision_result.get('common_name') if vision_result else 'N/A'}"
     log_usage_to_github(search_type, log_details)
