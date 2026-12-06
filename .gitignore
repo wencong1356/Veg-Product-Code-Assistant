@@ -1,0 +1,9 @@
+# Python virtual environment
+.venv/
+
+# Streamlit local secrets and config
+.streamlit/secrets.toml
+
+# System files
+__pycache__/
+.DS_Store
