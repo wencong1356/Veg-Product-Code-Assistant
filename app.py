@@ -1,4 +1,5 @@
 import os
+import glob
 import json
 import base64
 import requests
@@ -16,16 +17,27 @@ st.set_page_config(
     layout="centered"
 )
 
-MASTER_PATH = "data/HS and Product code list for FV 2.xlsx"
+MASTER_PATH = "data/vegetables_master.xlsx"
 IMAGE_META_PATH = "data/image_metadata.xlsx"
 CONFIDENCE_THRESHOLD = 40  # Flexible threshold for broader matching
 
 # --- LOAD DATA (CACHED) ---
 @st.cache_data
 def load_master_data():
-    if not os.path.exists(MASTER_PATH):
+    # 1. Check for standard GitHub sync path first (production / post-admin upload)
+    file_to_read = None
+    if os.path.exists(MASTER_PATH):
+        file_to_read = MASTER_PATH
+    else:
+        # 2. Fallback: Automatically detect any versioned .xlsx file in the data folder (local setup)
+        xlsx_files = glob.glob("data/*.xlsx")
+        if xlsx_files:
+            file_to_read = xlsx_files[0]
+            
+    if not file_to_read or not os.path.exists(file_to_read):
         return pd.DataFrame()
-    df = pd.read_excel(MASTER_PATH)
+        
+    df = pd.read_excel(file_to_read)
     
     # Clean up column names (strip whitespace)
     df.columns = df.columns.str.strip()
@@ -160,9 +172,9 @@ def identify_vegetable_from_image(image: Image.Image, df: pd.DataFrame) -> dict:
     Inspect the uploaded vegetable image. Use Google Search grounding if needed to verify regional produce.
     
     STRICT RULES:
-    1. Identify the vegetable's common name, botanical name, and trade descriptors.
-    2. NEVER invent, guess, or output any government import/export product codes.
-    3. Respond ONLY in valid JSON with this exact schema:
+1. Identify the vegetable's common name, botanical name, and trade descriptors.
+2. NEVER invent, guess, or output any government import/export product codes.
+3. Respond ONLY in valid JSON with this exact schema:
     {
         "search_query": "optimal descriptive text to search in agricultural product databases",
         "common_name": "Primary English name",
@@ -214,16 +226,18 @@ if app_mode == "Admin Portal":
         
         st.divider()
         st.subheader("📤 Update Master Product Code List")
-        uploaded_new_excel = st.file_uploader("Upload new `HS and Product code list for FV 2.xlsx`", type=["xlsx"])
+        uploaded_new_excel = st.file_uploader("Upload updated spreadsheet (e.g., HS and Product code list for FV 3.xlsx)", type=["xlsx"])
         
         if uploaded_new_excel is not None:
+            st.write(f"**Selected File:** `{uploaded_new_excel.name}`")
             if st.button("🚀 Push Update to GitHub & Production", type="primary"):
                 with st.spinner("Committing new master list to GitHub..."):
                     file_bytes = uploaded_new_excel.getvalue()
+                    # Always commit to the fixed standard path so app.py reads it reliably
                     success, msg = push_file_to_github(
                         file_bytes=file_bytes,
-                        file_path="data/HS and Product code list for FV 2.xlsx",
-                        commit_message="Admin portal update: Master SFA vegetable product code list"
+                        file_path="data/vegetables_master.xlsx",
+                        commit_message=f"Admin portal update from {uploaded_new_excel.name}"
                     )
                     if success:
                         st.success("✅ " + msg)
@@ -241,7 +255,7 @@ master_df = load_master_data()
 image_meta_df = load_image_metadata()
 
 if master_df.empty:
-    st.error("⚠️ Master product code list not found. Please ensure `HS and Product code list for FV 2.xlsx` is inside the `data/` folder.")
+    st.error("⚠️ Master product code list not found. Please ensure an Excel file is placed inside the `data/` folder.")
     st.stop()
 
 # User Inputs

@@ -1,68 +1,70 @@
-import os
 import streamlit as st
 import pandas as pd
+from github import Github
 
-st.set_page_config(page_title="SFA Admin Portal", page_icon="🛡️")
+st.title("SFA Admin Portal - Database Sync")
 
-MASTER_PATH = "data/HS and Product code list for FV 2.xlsx"
-IMAGE_META_PATH = "data/image_metadata.xlsx"
-REF_IMG_DIR = "data/reference_images"
+# Password check
+admin_password = st.secrets.get("ADMIN_PASSWORD", "")
+password_input = st.text_input("Enter Admin Password", type="password")
 
-os.makedirs("data", exist_ok=True)
-os.makedirs(REF_IMG_DIR, exist_ok=True)
-
-st.title("🛡️ SFA Officer Admin Portal")
-st.markdown("Update the live Master Product Code List and optional reference photo library.")
-
-pwd = st.text_input("Enter Officer Passcode", type="password")
-
-if pwd == st.secrets["ADMIN_PASSWORD"]:
-    st.success("Authenticated as SFA Administrator")
-    st.divider()
-
-    # 1. Master List Upload
-    st.subheader("1. Update Master Product Code List (`HS and Product code list for FV 2.xlsx`)")
-    st.caption("Required columns: `Product Code`, `Product Code Description`, `HS Code`")
-    master_upload = st.file_uploader("Upload Master List (.xlsx)", type=["xlsx"], key="master")
+if password_input == admin_password:
+    st.success("Authenticated successfully.")
     
-    if master_upload:
-        preview_df = pd.read_excel(master_upload)
-        required_cols = {"Product Code", "Product Code Description", "HS Code"}
-        if required_cols.issubset(set(preview_df.columns)):
-            master_upload.seek(0)
-            with open(MASTER_PATH, "wb") as f:
-                f.write(master_upload.getbuffer())
-            st.cache_data.clear()
-            st.success(f"✅ Master List updated ({len(preview_df)} records) and cache refreshed!")
-        else:
-            st.error(f"❌ Missing required columns. Found: {list(preview_df.columns)}")
-
-    st.divider()
-
-    # 2. Optional Image Metadata & Photos Upload
-    st.subheader("2. Update Optional Photo Reference Library")
-    meta_upload = st.file_uploader("Upload Image Metadata Map (`image_metadata.xlsx`)", type=["xlsx"], key="meta")
-    if meta_upload:
-        with open(IMAGE_META_PATH, "wb") as f:
-            f.write(meta_upload.getbuffer())
-        st.cache_data.clear()
-        st.success("✅ Image metadata map updated!")
-
-    img_uploads = st.file_uploader(
-        "Upload Reference Photos (.jpg, .png, .webp)",
-        type=["jpg", "jpeg", "png", "webp"],
-        accept_multiple_files=True
+    # Accept any filename
+    uploaded_file = st.file_uploader(
+        "Upload updated spreadsheet (e.g., HS and Product code list for FV 2.xlsx)", 
+        type=["xlsx"]
     )
-    if img_uploads:
-        for img in img_uploads:
-            with open(os.path.join(REF_IMG_DIR, img.name), "wb") as f:
-                f.write(img.getbuffer())
-        st.success(f"✅ Saved {len(img_uploads)} reference image(s)!")
-
-    st.divider()
-    if st.button("🔄 Force Clear App Cache"):
-        st.cache_data.clear()
-        st.toast("Cache cleared!")
-
-elif pwd:
-    st.error("Invalid passcode.")
+    
+    if uploaded_file is not None:
+        try:
+            # Read into pandas to validate structure
+            df = pd.read_excel(uploaded_file)
+            
+            st.write(f"**Uploaded File:** `{uploaded_file.name}`")
+            st.write(f"**Rows detected:** {len(df)}")
+            
+            # Optional: Preview data
+            with st.expander("Preview uploaded data"):
+                st.dataframe(df.head())
+            
+            if st.button("Commit & Sync to GitHub"):
+                with st.spinner("Syncing with GitHub repository..."):
+                    token = st.secrets["GITHUB_TOKEN"]
+                    repo_name = st.secrets["GITHUB_REPO"]
+                    
+                    g = Github(token)
+                    repo = g.get_repo(repo_name)
+                    
+                    # Fixed target path in repository so app.py never breaks
+                    target_path = "data/vegetables_master.xlsx"
+                    
+                    # Read bytes from the uploaded file
+                    uploaded_file.seek(0)
+                    file_content = uploaded_file.read()
+                    
+                    try:
+                        # Fetch existing file to get its SHA (required for updating files in GitHub API)
+                        file_info = repo.get_contents(target_path)
+                        repo.update_file(
+                            path=target_path,
+                            message=f"Admin update from {uploaded_file.name}",
+                            content=file_content,
+                            sha=file_info.sha
+                        )
+                    except Exception:
+                        # Create file if it doesn't exist yet
+                        repo.create_file(
+                            path=target_path,
+                            message=f"Initial create from {uploaded_file.name}",
+                            content=file_content
+                        )
+                        
+                    st.success(f"Successfully committed {uploaded_file.name} to GitHub as vegetables_master.xlsx!")
+                    st.info("Your live Streamlit app will update automatically within 30 seconds.")
+                    
+        except Exception as e:
+            st.error(f"Error processing file: {e}")
+elif password_input:
+    st.error("Incorrect password.")
