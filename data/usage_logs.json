@@ -173,5 +173,10 @@
     "timestamp": "2026-12-09 22:34:15",
     "type": "Text Search",
     "details": "Query: 'Pearl brinjal' | Identified: N/A"
+  },
+  {
+    "timestamp": "2026-12-09 22:35:52",
+    "type": "Image Search",
+    "details": "Query: '' | Identified: Turnip"
   }
 ]
