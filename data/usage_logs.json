@@ -163,5 +163,10 @@
     "timestamp": "2026-12-09 22:33:08",
     "type": "Image & Text",
     "details": "Query: 'Cherry tomato' | Identified: Malabar Spinach"
+  },
+  {
+    "timestamp": "2026-12-09 22:33:45",
+    "type": "Text Search",
+    "details": "Query: 'Chinese celery ' | Identified: N/A"
   }
 ]
