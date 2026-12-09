@@ -148,5 +148,10 @@
     "timestamp": "2026-12-09 22:31:18",
     "type": "Image Search",
     "details": "Query: '' | Identified: Malabar Spinach"
+  },
+  {
+    "timestamp": "2026-12-09 22:31:51",
+    "type": "Image & Text",
+    "details": "Query: 'Malabar spinach' | Identified: Malabar spinach"
   }
 ]
