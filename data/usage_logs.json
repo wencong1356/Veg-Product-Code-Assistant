@@ -153,5 +153,10 @@
     "timestamp": "2026-12-09 22:31:51",
     "type": "Image & Text",
     "details": "Query: 'Malabar spinach' | Identified: Malabar spinach"
+  },
+  {
+    "timestamp": "2026-12-09 22:32:38",
+    "type": "Image & Text",
+    "details": "Query: 'Yun xiao bai' | Identified: Malabar spinach"
   }
 ]
