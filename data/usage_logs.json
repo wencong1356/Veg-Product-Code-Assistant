@@ -168,5 +168,10 @@
     "timestamp": "2026-12-09 22:33:45",
     "type": "Text Search",
     "details": "Query: 'Chinese celery ' | Identified: N/A"
+  },
+  {
+    "timestamp": "2026-12-09 22:34:15",
+    "type": "Text Search",
+    "details": "Query: 'Pearl brinjal' | Identified: N/A"
   }
 ]
