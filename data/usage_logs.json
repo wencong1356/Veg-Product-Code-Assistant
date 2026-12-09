@@ -128,5 +128,10 @@
     "timestamp": "2026-12-09 14:50:11",
     "type": "Text Search",
     "details": "Query: 'Jalapeno' | Identified: N/A"
+  },
+  {
+    "timestamp": "2026-12-09 14:53:04",
+    "type": "Image Search",
+    "details": "Query: '' | Identified: Chinese Lettuce"
   }
 ]
