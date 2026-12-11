@@ -318,5 +318,10 @@
     "timestamp": "2026-12-11 13:01:22",
     "type": "Image Search",
     "details": "Query: '' | Identified: Thai Basil"
+  },
+  {
+    "timestamp": "2026-12-11 13:01:55",
+    "type": "Image Search",
+    "details": "Query: '' | Identified: Pandan"
   }
 ]
