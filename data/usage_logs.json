@@ -618,5 +618,10 @@
     "timestamp": "2026-12-30 18:31:19",
     "type": "Image Search",
     "details": "Query: '' | Identified: Lettuce"
+  },
+  {
+    "timestamp": "2026-12-30 18:31:45",
+    "type": "Image Search",
+    "details": "Query: '' | Identified: Shiso leaf"
   }
 ]
